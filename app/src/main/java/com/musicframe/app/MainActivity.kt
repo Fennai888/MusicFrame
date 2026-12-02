@@ -167,6 +167,9 @@ fun Modifier.glass(r: Dp): Modifier = this
 
 val LocalSoftBg = compositionLocalOf<ImageBitmap?> { null }
 val LocalScreenSize = compositionLocalOf { IntSize.Zero }
+
+/** true = กระจกแบบเลนส์ (ใส เห็นการหักเหที่ขอบชัด) / false = กระจกฝ้าแบบเดิม */
+val LocalGlassLens = compositionLocalOf { false }
 val LocalGlassBackdrop = compositionLocalOf<KBackdrop?> { null }
 
 /** ภาพพื้นหลังเบลอขนาดเล็กที่เปลี่ยนบ่อย (เช่นตอนปกเป็นวิดีโอ) — ส่งเป็นฟังก์ชันให้อ่านตอนวาดเท่านั้น จะได้ไม่ต้อง recompose */
@@ -250,12 +253,14 @@ fun Glass(
     var pos by remember { mutableStateOf(IntOffset.Zero) }
     val shape = RoundedCornerShape(radius)
     val backdropShape = shape
-    val lensHeight = radius * 0.4f
-    val lensAmount = radius * 0.8f
+    val lensStyle = LocalGlassLens.current
+    val lensHeight = radius * (if (lensStyle) 0.6f else 0.4f)
+    val lensAmount = radius * (if (lensStyle) 1.3f else 0.8f)
+    val blurDp = if (lensStyle) 3f else 10f
     val hasBlur = glassBackdrop != null || ((soft != null || softLive != null) && screen.width > 0)
     val dark = dim > 0f
-    val a1 = if (dark) 0.08f else if (hasBlur) 0.22f else 0.30f
-    val a2 = if (dark) 0.03f else if (hasBlur) 0.08f else 0.12f
+    val a1 = if (dark) 0.08f else if (lensStyle && glassBackdrop != null) 0.07f else if (hasBlur) 0.22f else 0.30f
+    val a2 = if (dark) 0.03f else if (lensStyle && glassBackdrop != null) 0.02f else if (hasBlur) 0.08f else 0.12f
     val tapModifier = if (onLongClick != null) {
         Modifier.pointerInput(Unit) {
             detectTapGestures(
@@ -277,11 +282,11 @@ fun Glass(
             shape = { backdropShape },
             effects = {
                 vibrancy()
-                backdropBlur(10f.dp.toPx())
+                backdropBlur(blurDp.dp.toPx())
                 lens(lensHeight.toPx(), lensAmount.toPx())
             },
             onDrawSurface = {
-                drawRect(if (tint != Color.Unspecified) tint.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.06f))
+                drawRect(if (tint != Color.Unspecified) tint.copy(alpha = 0.28f) else Color.Black.copy(alpha = if (lensStyle) 0.20f else 0.06f))
             },
         )
     } else {
@@ -372,6 +377,9 @@ fun App() {
     var showSettings by remember { mutableStateOf(false) }
     var deleteIndex by remember { mutableStateOf<Int?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
+    var glassLens by remember {
+        mutableStateOf(ctx.getSharedPreferences("settings", 0).getBoolean("glass_lens", false))
+    }
     var lsBgMode by remember {
         mutableStateOf(ctx.getSharedPreferences("settings", 0).getString("landscape_bg", "image") ?: "image")
     }
@@ -434,13 +442,16 @@ fun App() {
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (landscape && songs.isNotEmpty()) {
-        LandscapeScreen(songs, bg, lsBgMode, onAdd = { picker.launch(arrayOf("audio/*")) })
+        CompositionLocalProvider(LocalGlassLens provides glassLens) {
+            LandscapeScreen(songs, bg, lsBgMode, onAdd = { picker.launch(arrayOf("audio/*")) })
+        }
         return
     }
 
     CompositionLocalProvider(
         LocalSoftBg provides bg?.soft,
         LocalScreenSize provides screen,
+        LocalGlassLens provides glassLens,
         LocalGlassBackdrop provides glassBackdrop
     ) {
         Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
@@ -550,6 +561,10 @@ fun App() {
                                 ) {
                                     lsBgMode = if (lsBgMode == "cover") "image" else "cover"
                                     ctx.getSharedPreferences("settings", 0).edit().putString("landscape_bg", lsBgMode).apply()
+                                }
+                                SettingRow("แบบกระจก: " + (if (glassLens) "เลนส์ (ใส)" else "ฝ้า (เดิม)")) {
+                                    glassLens = !glassLens
+                                    ctx.getSharedPreferences("settings", 0).edit().putBoolean("glass_lens", glassLens).apply()
                                 }
                                 SettingRow("ตรวจสอบอัปเดต") {
                                     showSettings = false
