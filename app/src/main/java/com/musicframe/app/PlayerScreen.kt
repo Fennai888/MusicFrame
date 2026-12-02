@@ -712,6 +712,7 @@ fun PlayerContent(
         }
     }
     val liveVideo = vplayer != null
+    val glassLens = LocalGlassLens.current
     val screenSize = LocalScreenSize.current
     CompositionLocalProvider(
         LocalSoftBg provides null,
@@ -752,10 +753,14 @@ fun PlayerContent(
                                     shape = { cardShape },
                                     effects = {
                                         vibrancy()
-                                        backdropBlur(8f.dp.toPx())
-                                        lens(14f.dp.toPx(), 28f.dp.toPx())
+                                        backdropBlur((if (glassLens) 3f else 8f).dp.toPx())
+                                        if (glassLens) {
+                                            lens(22f.dp.toPx(), 44f.dp.toPx())
+                                        } else {
+                                            lens(14f.dp.toPx(), 28f.dp.toPx())
+                                        }
                                     },
-                                    onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.05f)) },
+                                    onDrawSurface = { drawRect(Color.Black.copy(alpha = if (glassLens) 0.16f else 0.05f)) },
                                 )
                             }
                         )
