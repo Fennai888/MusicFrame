@@ -1,6 +1,7 @@
 package com.musicframe.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.TextureView
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -25,14 +27,19 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -41,9 +48,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.exoplayer.ExoPlayer
+import kotlin.math.roundToInt
 
 /** เก็บค่าธีมลูกไม้ไว้ในเครื่อง (แยกไฟล์ ไม่ยุ่งกับระบบตั้งค่าเดิม) */
 object LacePrefs {
@@ -79,7 +88,7 @@ fun LaceCard(
     videoPlayer: ExoPlayer?,
     videoAspect: Float,
     onVideoView: (TextureView) -> Unit,
-    tintTarget: Color?,
+    palette: List<Color>?,
     posMs: Long,
     progress: () -> Float,
     isPlaying: Boolean,
@@ -97,12 +106,15 @@ fun LaceCard(
     onTitleLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val base by animateColorAsState(
-        targetValue = tintTarget ?: LacePink,
-        animationSpec = tween(900),
-        label = "laceBase"
-    )
-    val laceColor = lerp(base, Color.White, 0.55f)
+    // สี 8 จุด (4 คอลัมน์ x 2 แถว) จากปก เปลี่ยนค่อยๆ ไล่ทีละสี แล้วอ่านตอนวาดเท่านั้น
+    val colorStates = (0 until GC * GR).map { i ->
+        animateColorAsState(
+            targetValue = palette?.getOrNull(i) ?: LacePink,
+            animationSpec = tween(900),
+            label = "lacePal$i"
+        )
+    }
+    val gradCache = remember { LaceGradCache() }
     val toggleL by rememberUpdatedState(onToggle)
     val coverLongL by rememberUpdatedState(onCoverLongPress)
     val titleLongL by rememberUpdatedState(onTitleLongPress)
@@ -122,15 +134,18 @@ fun LaceCard(
                 .matchParentSize()
                 .padding(start = w * 0.09f, end = w * 0.09f, top = h * 0.17f, bottom = h * 0.15f)
                 .clip(RoundedCornerShape(h * 0.13f))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            lerp(base, Color.White, 0.30f).copy(alpha = 0.78f),
-                            base.copy(alpha = 0.72f)
-                        )
-                    )
-                )
                 .drawBehind {
+                    gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() })
+                    gradCache.panel?.let {
+                        drawImage(
+                            it,
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            alpha = 0.90f,
+                            filterQuality = FilterQuality.Low
+                        )
+                    }
+                    // ลดความสว่างลงนิดหน่อย ให้ตัวหนังสือสีขาวอ่านง่ายแม้ปกเป็นสีขาว
+                    drawRect(Color.Black.copy(alpha = 0.16f))
                     drawRect(
                         Brush.radialGradient(
                             colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
@@ -149,8 +164,22 @@ fun LaceCard(
             painter = painterResource(R.drawable.lace_frame),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
-            colorFilter = ColorFilter.tint(laceColor, BlendMode.Modulate),
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() })
+                    gradCache.lace?.let {
+                        // คูณสีไล่เฉดทับลวดลายลูกไม้ (เฉพาะส่วนที่มีลูกไม้ ส่วนโปร่งใสยังโปร่งใส)
+                        drawImage(
+                            it,
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            filterQuality = FilterQuality.Low,
+                            blendMode = BlendMode.Modulate
+                        )
+                    }
+                }
         )
 
         // 3) เนื้อหา: ปก + ชื่อเพลง / แถบความคืบหน้า / ปุ่มควบคุม
@@ -361,4 +390,117 @@ private fun DrawScope.laceTri(color: Color, tipX: Float, baseX: Float, cy: Float
     }
     drawPath(p, color)
     drawPath(p, color, style = Stroke(width = hh * 0.35f, join = StrokeJoin.Round))
+}
+
+
+// ---------- สีไล่เฉดจากปก ----------
+
+private const val GC = 4   // จำนวนคอลัมน์ของจุดสี
+private const val GR = 2   // จำนวนแถวของจุดสี (การ์ดสัดส่วน 2:1 เซลล์จึงเป็นสี่เหลี่ยมจัตุรัส)
+private const val GW = 64  // ความละเอียดภาพไล่เฉด (เล็กมาก แล้วขยายแบบนุ่ม)
+private const val GH = 32
+
+private class LaceGradCache {
+    private var key: IntArray? = null
+    var panel: ImageBitmap? = null
+    var lace: ImageBitmap? = null
+
+    fun ensure(cols: IntArray) {
+        val k = key
+        if (k != null && k.contentEquals(cols)) return
+        key = cols.copyOf()
+        panel = buildLaceGradient(cols, 0f)
+        lace = buildLaceGradient(cols, 0.4f)
+    }
+}
+
+/** แบ่งปกเป็นตาราง GC x GR ช่อง แล้วหาสีเด่นของแต่ละช่อง (ช่องที่สีสดจะมีน้ำหนักมากกว่า) */
+fun extractLacePalette(img: ImageBitmap): List<Color>? {
+    return try {
+        val src = img.asAndroidBitmap()
+        val cw = 16
+        val mid = Bitmap.createScaledBitmap(src, GC * cw * 4, GR * cw * 4, true)
+        val small = Bitmap.createScaledBitmap(mid, GC * cw, GR * cw, true)
+        val out = ArrayList<Color>(GC * GR)
+        val hsv = FloatArray(3)
+        for (gy in 0 until GR) {
+            for (gx in 0 until GC) {
+                var r = 0f
+                var g = 0f
+                var b = 0f
+                var ws = 0f
+                for (y in 0 until cw) {
+                    for (x in 0 until cw) {
+                        val p = small.getPixel(gx * cw + x, gy * cw + y)
+                        val pr = android.graphics.Color.red(p) / 255f
+                        val pg = android.graphics.Color.green(p) / 255f
+                        val pb = android.graphics.Color.blue(p) / 255f
+                        val mx = maxOf(pr, pg, pb)
+                        val mn = minOf(pr, pg, pb)
+                        val sat = if (mx <= 0f) 0f else (mx - mn) / mx
+                        val w = 0.1f + sat * (0.3f + mx)
+                        r += pr * w
+                        g += pg * w
+                        b += pb * w
+                        ws += w
+                    }
+                }
+                if (ws <= 0f) return null
+                android.graphics.Color.RGBToHSV(
+                    (r / ws * 255f).roundToInt().coerceIn(0, 255),
+                    (g / ws * 255f).roundToInt().coerceIn(0, 255),
+                    (b / ws * 255f).roundToInt().coerceIn(0, 255),
+                    hsv
+                )
+                hsv[1] = (hsv[1] * 1.2f).coerceAtMost(1f)
+                hsv[2] = hsv[2].coerceIn(0.35f, 0.97f)
+                out.add(Color(android.graphics.Color.HSVToColor(hsv)))
+            }
+        }
+        out
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun laceSmooth(t: Float): Float = t * t * (3f - 2f * t)
+
+private fun laceBilinear(a: FloatArray, i00: Int, i01: Int, i10: Int, i11: Int, fx: Float, fy: Float): Float {
+    val top = a[i00] + (a[i01] - a[i00]) * fx
+    val bot = a[i10] + (a[i11] - a[i10]) * fx
+    return top + (bot - top) * fy
+}
+
+/** สร้างภาพไล่เฉดนุ่มๆ จากสี GC x GR จุด (ขยายให้เต็มการ์ด) whiten = ผสมขาวเพิ่ม */
+private fun buildLaceGradient(cols: IntArray, whiten: Float): ImageBitmap {
+    val n = GC * GR
+    val cr = FloatArray(n) { ((cols[it] shr 16) and 0xFF) / 255f }
+    val cg = FloatArray(n) { ((cols[it] shr 8) and 0xFF) / 255f }
+    val cb = FloatArray(n) { (cols[it] and 0xFF) / 255f }
+    val px = IntArray(GW * GH)
+    for (y in 0 until GH) {
+        val v = ((y + 0.5f) / GH * (GR - 1)).coerceIn(0f, (GR - 1).toFloat())
+        val r0 = minOf(v.toInt(), GR - 2)
+        val fy = laceSmooth(v - r0)
+        for (x in 0 until GW) {
+            val u = ((x + 0.5f) / GW * (GC - 1)).coerceIn(0f, (GC - 1).toFloat())
+            val c0 = minOf(u.toInt(), GC - 2)
+            val fx = laceSmooth(u - c0)
+            val i00 = r0 * GC + c0
+            val i01 = i00 + 1
+            val i10 = i00 + GC
+            val i11 = i10 + 1
+            var r = laceBilinear(cr, i00, i01, i10, i11, fx, fy)
+            var g = laceBilinear(cg, i00, i01, i10, i11, fx, fy)
+            var b = laceBilinear(cb, i00, i01, i10, i11, fx, fy)
+            r += (1f - r) * whiten
+            g += (1f - g) * whiten
+            b += (1f - b) * whiten
+            val ri = (r * 255f).roundToInt().coerceIn(0, 255)
+            val gi = (g * 255f).roundToInt().coerceIn(0, 255)
+            val bi = (b * 255f).roundToInt().coerceIn(0, 255)
+            px[y * GW + x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+        }
+    }
+    return Bitmap.createBitmap(px, GW, GH, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
