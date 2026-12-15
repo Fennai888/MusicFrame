@@ -659,6 +659,24 @@ fun PlayerContent(
         animationSpec = tween(900),
         label = "bgTint"
     )
+    // สีไล่เฉดหลายจุดจากปก (ใช้กับธีมลูกไม้เท่านั้น) ทำงานเฉพาะตอนเปิดธีมนี้
+    val lacePalette by produceState<List<Color>?>(null, c, laceMode) {
+        if (!laceMode) {
+            value = null
+            return@produceState
+        }
+        if (c != null) {
+            value = withContext(Dispatchers.Default) { extractLacePalette(c) }
+        } else {
+            while (true) {
+                val f = vFrame
+                if (f != null && vplayer != null) {
+                    value = withContext(Dispatchers.Default) { extractLacePalette(f) }
+                }
+                delay(1500)
+            }
+        }
+    }
 
     val glowFrac by animateFloatAsState(
         targetValue = if (durMs > 0) {
@@ -782,7 +800,7 @@ fun PlayerContent(
                             videoPlayer = vplayer,
                             videoAspect = vAspect,
                             onVideoView = { tvHolder[0] = it },
-                            tintTarget = if (laceFollow) bgTint else null,
+                            palette = if (laceFollow) lacePalette else null,
                             posMs = shownPos,
                             progress = { glowFrac },
                             isPlaying = isPlaying,
