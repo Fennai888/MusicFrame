@@ -17,7 +17,12 @@ import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -1103,16 +1108,26 @@ fun PlayerContent(
                     }
                 }
             }
-            if (showCoverSheet) {
+            AnimatedVisibility(
+                visible = showCoverSheet,
+                enter = fadeIn(tween(250)),
+                exit = fadeOut(tween(200))
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.35f))
                         .pointerInput(Unit) { detectTapGestures { showCoverSheet = false } }
                 )
+            }
+            AnimatedVisibility(
+                visible = showCoverSheet,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(380)) { it } + fadeIn(tween(250)),
+                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
+            ) {
                 Glass(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(16.dp)
                         .fillMaxWidth(),
@@ -1167,16 +1182,26 @@ fun PlayerContent(
                     }
                 }
             }
-            if (showList) {
+            AnimatedVisibility(
+                visible = showList,
+                enter = fadeIn(tween(250)),
+                exit = fadeOut(tween(200))
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.35f))
                         .pointerInput(Unit) { detectTapGestures { showList = false } }
                 )
+            }
+            AnimatedVisibility(
+                visible = showList,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(380)) { it } + fadeIn(tween(250)),
+                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
+            ) {
                 Glass(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(16.dp)
                         .fillMaxWidth(),
@@ -1222,16 +1247,26 @@ fun PlayerContent(
                     }
                 }
             }
-            if (showSearch) {
+            AnimatedVisibility(
+                visible = showSearch,
+                enter = fadeIn(tween(250)),
+                exit = fadeOut(tween(200))
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.35f))
                         .pointerInput(Unit) { detectTapGestures { showSearch = false } }
                 )
+            }
+            AnimatedVisibility(
+                visible = showSearch,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(380)) { it } + fadeIn(tween(250)),
+                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
+            ) {
                 MusicSearchSheet(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(16.dp)
