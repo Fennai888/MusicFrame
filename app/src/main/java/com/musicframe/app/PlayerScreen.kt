@@ -441,6 +441,9 @@ fun PlayerContent(
     var vFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     var vAspect by remember { mutableFloatStateOf(16f / 9f) }
     var resumed by remember { mutableStateOf(true) }
+    var laceMode by remember { mutableStateOf(LacePrefs.enabled(ctx)) }
+    var laceFollow by remember { mutableStateOf(LacePrefs.follow(ctx)) }
+    var isPlaying by remember { mutableStateOf(player.playWhenReady) }
 
     LaunchedEffect(player) {
         val ids = songs.map { it.uri }
@@ -468,7 +471,12 @@ fun PlayerContent(
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 index = player.currentMediaItemIndex
             }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                isPlaying = playWhenReady
+            }
         }
+        isPlaying = player.playWhenReady
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
@@ -738,288 +746,358 @@ fun PlayerContent(
                 }
             }
             Box(Modifier.fillMaxSize().imePadding()) {
-                Column(
-                    Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp)
-                        .offset { IntOffset(dragX.value.roundToInt(), 0) }
-                        .then(
-                            if (liveVideo) {
-                                Modifier
-                            } else {
-                                Modifier.drawBackdrop(
-                                    backdrop = playerBackdrop,
-                                    shape = { cardShape },
-                                    effects = {
-                                        vibrancy()
-                                        backdropBlur((if (glassLens) 3f else 8f).dp.toPx())
-                                        if (glassLens) {
-                                            lens(22f.dp.toPx(), 44f.dp.toPx())
-                                        } else {
-                                            lens(14f.dp.toPx(), 28f.dp.toPx())
-                                        }
-                                    },
-                                    onDrawSurface = { drawRect(Color.Black.copy(alpha = if (glassLens) 0.16f else 0.05f)) },
-                                )
-                            }
-                        )
-                        .clip(RoundedCornerShape(44.dp))
-                        .then(if (liveVideo) Modifier.frostedBehind(softLive, screenSize) else Modifier)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.12f))
-                            )
-                        )
-                        .drawWithContent {
-                            drawContent()
-                            val shine = Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.18f), Color.Transparent),
-                                center = Offset(
-                                    size.width * (0.5f + tiltX * 0.8f),
-                                    size.height * (0.4f + tiltY * 0.5f)
-                                ),
-                                radius = size.width * 0.8f
-                            )
-                            drawRect(shine)
-                            val inset = 2.dp.toPx()
-                            val rad = 44.dp.toPx() - inset
-                            val path = Path().apply {
-                                addRoundRect(
-                                    RoundRect(
-                                        inset,
-                                        inset,
-                                        size.width - inset,
-                                        size.height - inset,
-                                        CornerRadius(rad, rad)
-                                    )
-                                )
-                            }
-                            drawPath(path, Color.White.copy(alpha = if (liveVideo) 0.28f else 0.10f), style = Stroke(width = 1.5.dp.toPx()))
-                            if (glowFrac > 0f) {
-                                val pm = PathMeasure()
-                                pm.setPath(path, false)
-                                val seg = Path()
-                                pm.getSegment(0f, pm.length * glowFrac, seg, true)
-                                drawPath(
-                                    seg,
-                                    Color.White.copy(alpha = 0.95f),
-                                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    val d = dragX.value
-                                    scope.launch {
-                                        if (!editing) {
+                if (laceMode && !editing) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 8.dp)
+                            .offset { IntOffset(dragX.value.roundToInt(), 0) }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val d = dragX.value
+                                        scope.launch {
                                             val cur = player.currentMediaItemIndex
                                             if (d < -200f && cur < player.mediaItemCount - 1) player.seekTo(cur + 1, 0L)
                                             else if (d > 200f && cur > 0) player.seekTo(cur - 1, 0L)
+                                            dragX.animateTo(0f, tween(250))
                                         }
-                                        dragX.animateTo(0f, tween(250))
-                                    }
-                                },
-                                onDragCancel = { scope.launch { dragX.animateTo(0f, tween(250)) } }
-                            ) { change, amount ->
-                                if (!editing) {
+                                    },
+                                    onDragCancel = { scope.launch { dragX.animateTo(0f, tween(250)) } }
+                                ) { change, amount ->
                                     change.consume()
                                     scope.launch { dragX.snapTo(dragX.value + amount) }
                                 }
                             }
-                        }
-                        .padding(10.dp)
-                ) {
-                    Box(
+                    ) {
+                        LaceCard(
+                            title = s.title,
+                            artist = s.artist,
+                            cover = c,
+                            videoPlayer = vplayer,
+                            videoAspect = vAspect,
+                            onVideoView = { tvHolder[0] = it },
+                            tintTarget = if (laceFollow) bgTint else null,
+                            posMs = shownPos,
+                            progress = { glowFrac },
+                            isPlaying = isPlaying,
+                            flashAlpha = { flash.value },
+                            flashIcon = flashIcon,
+                            tiltX = { tiltX },
+                            tiltY = { tiltY },
+                            onToggle = { toggle() },
+                            onPrev = {
+                                val cur = player.currentMediaItemIndex
+                                if (player.currentPosition > 3000L || cur == 0) player.seekTo(0L)
+                                else player.seekTo(cur - 1, 0L)
+                            },
+                            onNext = {
+                                val cur = player.currentMediaItemIndex
+                                if (cur < player.mediaItemCount - 1) player.seekTo(cur + 1, 0L)
+                            },
+                            onSeekPreview = { f ->
+                                seeking = true
+                                seekFrac = f
+                            },
+                            onSeekCommit = { f ->
+                                if (durMs > 0) player.seekTo((f * durMs).toLong())
+                                seeking = false
+                            },
+                            onSeekCancel = { seeking = false },
+                            onCoverLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showCoverSheet = true
+                            },
+                            onTitleLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                editing = true
+                            }
+                        )
+                    }
+                } else {
+                    Column(
                         Modifier
+                            .align(Alignment.Center)
                             .fillMaxWidth()
-                            .aspectRatio(if (editing) 1.8f else 0.9f)
-                            .clip(RoundedCornerShape(34.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF5BA3D0), Color(0xFFF2B38F))))
+                            .padding(horizontal = 28.dp)
+                            .offset { IntOffset(dragX.value.roundToInt(), 0) }
+                            .then(
+                                if (liveVideo) {
+                                    Modifier
+                                } else {
+                                    Modifier.drawBackdrop(
+                                        backdrop = playerBackdrop,
+                                        shape = { cardShape },
+                                        effects = {
+                                            vibrancy()
+                                            backdropBlur((if (glassLens) 3f else 8f).dp.toPx())
+                                            if (glassLens) {
+                                                lens(22f.dp.toPx(), 44f.dp.toPx())
+                                            } else {
+                                                lens(14f.dp.toPx(), 28f.dp.toPx())
+                                            }
+                                        },
+                                        onDrawSurface = { drawRect(Color.Black.copy(alpha = if (glassLens) 0.16f else 0.05f)) },
+                                    )
+                                }
+                            )
+                            .clip(RoundedCornerShape(44.dp))
+                            .then(if (liveVideo) Modifier.frostedBehind(softLive, screenSize) else Modifier)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.12f))
+                                )
+                            )
+                            .drawWithContent {
+                                drawContent()
+                                val shine = Brush.radialGradient(
+                                    colors = listOf(Color.White.copy(alpha = 0.18f), Color.Transparent),
+                                    center = Offset(
+                                        size.width * (0.5f + tiltX * 0.8f),
+                                        size.height * (0.4f + tiltY * 0.5f)
+                                    ),
+                                    radius = size.width * 0.8f
+                                )
+                                drawRect(shine)
+                                val inset = 2.dp.toPx()
+                                val rad = 44.dp.toPx() - inset
+                                val path = Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            inset,
+                                            inset,
+                                            size.width - inset,
+                                            size.height - inset,
+                                            CornerRadius(rad, rad)
+                                        )
+                                    )
+                                }
+                                drawPath(path, Color.White.copy(alpha = if (liveVideo) 0.28f else 0.10f), style = Stroke(width = 1.5.dp.toPx()))
+                                if (glowFrac > 0f) {
+                                    val pm = PathMeasure()
+                                    pm.setPath(path, false)
+                                    val seg = Path()
+                                    pm.getSegment(0f, pm.length * glowFrac, seg, true)
+                                    drawPath(
+                                        seg,
+                                        Color.White.copy(alpha = 0.95f),
+                                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                            }
                             .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { if (!editing) toggle() },
-                                    onDoubleTap = { off ->
-                                        if (!editing) {
-                                            val w = size.width
-                                            if (off.x < w * 0.35f) seekBy(-10_000L, "−10s")
-                                            else if (off.x > w * 0.65f) seekBy(10_000L, "+10s")
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val d = dragX.value
+                                        scope.launch {
+                                            if (!editing) {
+                                                val cur = player.currentMediaItemIndex
+                                                if (d < -200f && cur < player.mediaItemCount - 1) player.seekTo(cur + 1, 0L)
+                                                else if (d > 200f && cur > 0) player.seekTo(cur - 1, 0L)
+                                            }
+                                            dragX.animateTo(0f, tween(250))
                                         }
                                     },
-                                    onLongPress = {
-                                        if (!editing) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            showCoverSheet = true
-                                        }
+                                    onDragCancel = { scope.launch { dragX.animateTo(0f, tween(250)) } }
+                                ) { change, amount ->
+                                    if (!editing) {
+                                        change.consume()
+                                        scope.launch { dragX.snapTo(dragX.value + amount) }
                                     }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
+                                }
+                            }
+                            .padding(10.dp)
                     ) {
-                        if (c != null) {
-                            Image(
-                                bitmap = c,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                filterQuality = FilterQuality.High,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Text("♪", color = Color.White.copy(alpha = 0.6f), fontSize = 72.sp)
-                        }
-                        val vp = vplayer
-                        if (vp != null) {
-                            VideoFill(vp, vAspect, Modifier.fillMaxSize(), onView = { tvHolder[0] = it })
-                        }
-                        Text(flashIcon, color = Color.White, fontSize = 56.sp, modifier = Modifier.alpha(flash.value))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (editing) {
-                        Column(
+                        Box(
                             Modifier
                                 .fillMaxWidth()
+                                .aspectRatio(if (editing) 1.8f else 0.9f)
                                 .clip(RoundedCornerShape(34.dp))
-                                .background(Color.White.copy(alpha = 0.35f))
-                                .padding(16.dp)
-                        ) {
-                            GlassField(tTitle, { tTitle = it }, "ชื่อเพลง", 15.sp, true)
-                            Spacer(Modifier.height(8.dp))
-                            GlassField(tArtist, { tArtist = it }, "ชื่อศิลปิน", 14.sp, false)
-                            Spacer(Modifier.height(8.dp))
-                            GlassField(tAlbum, { tAlbum = it }, "ข้อความฝั่งขวา (เช่น อัลบั้ม)", 14.sp, false)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "ค้นหาข้อมูลเพลง",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clickable {
-                                        focus.clearFocus()
-                                        searchTitle = tTitle
-                                        searchArtist = tArtist
-                                        showSearch = true
-                                    }
-                                    .padding(vertical = 6.dp)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Text(
-                                    "ยกเลิก",
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    fontSize = 15.sp,
-                                    modifier = Modifier
-                                        .clickable {
-                                            focus.clearFocus()
-                                            editing = false
+                                .background(Brush.linearGradient(listOf(Color(0xFF5BA3D0), Color(0xFFF2B38F))))
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap = { if (!editing) toggle() },
+                                        onDoubleTap = { off ->
+                                            if (!editing) {
+                                                val w = size.width
+                                                if (off.x < w * 0.35f) seekBy(-10_000L, "−10s")
+                                                else if (off.x > w * 0.65f) seekBy(10_000L, "+10s")
+                                            }
+                                        },
+                                        onLongPress = {
+                                            if (!editing) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showCoverSheet = true
+                                            }
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (c != null) {
+                                Image(
+                                    bitmap = c,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    filterQuality = FilterQuality.High,
+                                    modifier = Modifier.fillMaxSize()
                                 )
+                            } else {
+                                Text("♪", color = Color.White.copy(alpha = 0.6f), fontSize = 72.sp)
+                            }
+                            val vp = vplayer
+                            if (vp != null) {
+                                VideoFill(vp, vAspect, Modifier.fillMaxSize(), onView = { tvHolder[0] = it })
+                            }
+                            Text(flashIcon, color = Color.White, fontSize = 56.sp, modifier = Modifier.alpha(flash.value))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (editing) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(34.dp))
+                                    .background(Color.White.copy(alpha = 0.35f))
+                                    .padding(16.dp)
+                            ) {
+                                GlassField(tTitle, { tTitle = it }, "ชื่อเพลง", 15.sp, true)
+                                Spacer(Modifier.height(8.dp))
+                                GlassField(tArtist, { tArtist = it }, "ชื่อศิลปิน", 14.sp, false)
+                                Spacer(Modifier.height(8.dp))
+                                GlassField(tAlbum, { tAlbum = it }, "ข้อความฝั่งขวา (เช่น อัลบั้ม)", 14.sp, false)
+                                Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "บันทึก",
+                                    "ค้นหาข้อมูลเพลง",
                                     color = Color.White,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
                                         .clickable {
-                                            onUpdate(
-                                                index,
-                                                s.copy(
-                                                    title = tTitle.trim().ifBlank { s.title },
-                                                    artist = tArtist.trim(),
-                                                    album = tAlbum.trim()
-                                                )
-                                            )
                                             focus.clearFocus()
-                                            editing = false
+                                            searchTitle = tTitle
+                                            searchArtist = tArtist
+                                            showSearch = true
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .padding(vertical = 6.dp)
                                 )
-                            }
-                        }
-                    } else {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(34.dp))
-                                .background(Color.White.copy(alpha = 0.35f))
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onTap = { toggle() },
-                                        onLongPress = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            editing = true
-                                        }
+                                Spacer(Modifier.height(4.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        "ยกเลิก",
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        fontSize = 15.sp,
+                                        modifier = Modifier
+                                            .clickable {
+                                                focus.clearFocus()
+                                                editing = false
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
+                                    Text(
+                                        "บันทึก",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clickable {
+                                                onUpdate(
+                                                    index,
+                                                    s.copy(
+                                                        title = tTitle.trim().ifBlank { s.title },
+                                                        artist = tArtist.trim(),
+                                                        album = tAlbum.trim()
+                                                    )
+                                                )
+                                                focus.clearFocus()
+                                                editing = false
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
                                     )
                                 }
-                                .pointerInput(Unit) {
-                                    var mode = 0
-                                    var ax = 0f
-                                    var ay = 0f
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            mode = 0
-                                            ax = 0f
-                                            ay = 0f
-                                        },
-                                        onDragEnd = {
-                                            if (mode == 1) {
-                                                if (durMs > 0) player.seekTo((seekFrac * durMs).toLong())
-                                            } else if (mode == 2 && ay < -80f) {
-                                                showList = true
+                            }
+                        } else {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(34.dp))
+                                    .background(Color.White.copy(alpha = 0.35f))
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onTap = { toggle() },
+                                            onLongPress = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                editing = true
                                             }
-                                            seeking = false
-                                        },
-                                        onDragCancel = { seeking = false }
-                                    ) { change, d ->
-                                        change.consume()
-                                        ax += d.x
-                                        ay += d.y
-                                        if (mode == 0 && (abs(ax) > 12f || abs(ay) > 12f)) {
-                                            mode = if (abs(ax) >= abs(ay)) 1 else 2
-                                            if (mode == 1) {
-                                                seeking = true
-                                                seekFrac = if (durMs > 0) posMs.toFloat() / durMs else 0f
+                                        )
+                                    }
+                                    .pointerInput(Unit) {
+                                        var mode = 0
+                                        var ax = 0f
+                                        var ay = 0f
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                mode = 0
+                                                ax = 0f
+                                                ay = 0f
+                                            },
+                                            onDragEnd = {
+                                                if (mode == 1) {
+                                                    if (durMs > 0) player.seekTo((seekFrac * durMs).toLong())
+                                                } else if (mode == 2 && ay < -80f) {
+                                                    showList = true
+                                                }
+                                                seeking = false
+                                            },
+                                            onDragCancel = { seeking = false }
+                                        ) { change, d ->
+                                            change.consume()
+                                            ax += d.x
+                                            ay += d.y
+                                            if (mode == 0 && (abs(ax) > 12f || abs(ay) > 12f)) {
+                                                mode = if (abs(ax) >= abs(ay)) 1 else 2
+                                                if (mode == 1) {
+                                                    seeking = true
+                                                    seekFrac = if (durMs > 0) posMs.toFloat() / durMs else 0f
+                                                }
                                             }
-                                        }
-                                        if (mode == 1) {
-                                            seekFrac = (seekFrac + d.x / size.width).coerceIn(0f, 1f)
+                                            if (mode == 1) {
+                                                seekFrac = (seekFrac + d.x / size.width).coerceIn(0f, 1f)
+                                            }
                                         }
                                     }
-                                }
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    s.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    s.artist, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Column(
-                                Modifier.padding(horizontal = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    fmtTime(shownPos), color = Color.White, fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp, fontFamily = FontFamily.Monospace
-                                )
-                                Text(
-                                    if (durMs > 0) "-" + fmtTime(durMs - shownPos) else "--:--",
-                                    color = Color.White.copy(alpha = 0.75f),
-                                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                Text(
-                                    s.album, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                                    textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        s.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        s.artist, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Column(
+                                    Modifier.padding(horizontal = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        fmtTime(shownPos), color = Color.White, fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp, fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        if (durMs > 0) "-" + fmtTime(durMs - shownPos) else "--:--",
+                                        color = Color.White.copy(alpha = 0.75f),
+                                        fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        s.album, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                        textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1042,6 +1120,18 @@ fun PlayerContent(
                     dim = 0.35f
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        SettingRow("หน้าเล่นเพลง: " + (if (laceMode) "ลูกไม้" else "ปกติ") + " (แตะเพื่อสลับ)") {
+                            showCoverSheet = false
+                            laceMode = !laceMode
+                            LacePrefs.setEnabled(ctx, laceMode)
+                        }
+                        if (laceMode) {
+                            SettingRow("สีลูกไม้: " + (if (laceFollow) "ตามสีปก" else "ชมพูคงที่") + " (แตะเพื่อสลับ)") {
+                                showCoverSheet = false
+                                laceFollow = !laceFollow
+                                LacePrefs.setFollow(ctx, laceFollow)
+                            }
+                        }
                         SettingRow("เปลี่ยนรูปปก") {
                             showCoverSheet = false
                             coverPicker.launch(arrayOf("image/*"))
