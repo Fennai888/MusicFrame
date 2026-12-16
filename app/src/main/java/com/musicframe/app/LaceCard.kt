@@ -113,22 +113,6 @@ object LaceFrames {
             whiten = 0.4f
         ),
         LaceFrameSpec(
-            name = "กรอบเงิน (สี่เหลี่ยม)",
-            res = R.drawable.frame_silver_1,
-            aspect = 1.9227f,
-            cl = 0.131f, ct = 0.241f, cr = 0.126f, cb = 0.227f,
-            panel = null,
-            whiten = 0.2f
-        ),
-        LaceFrameSpec(
-            name = "กรอบเงิน (โค้งหยัก)",
-            res = R.drawable.frame_silver_2,
-            aspect = 1.7521f,
-            cl = 0.186f, ct = 0.277f, cr = 0.185f, cb = 0.242f,
-            panel = null,
-            whiten = 0.2f
-        ),
-        LaceFrameSpec(
             name = "กรอบเงิน (ลายหรู)",
             res = R.drawable.frame_silver_3,
             aspect = 1.9199f,
