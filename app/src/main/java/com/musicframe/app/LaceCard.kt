@@ -65,6 +65,15 @@ object LacePrefs {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("enabled", v).apply()
     }
 
+    /** กรอบที่เลือก: ดูรายการใน LaceFrames.all */
+    fun frame(ctx: Context): Int =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt("frame", 0)
+            .coerceIn(0, LaceFrames.all.size - 1)
+
+    fun setFrame(ctx: Context, v: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt("frame", v).apply()
+    }
+
     /** true = สีกรอบ/การ์ดเปลี่ยนตามปก, false = ชมพูคงที่ */
     fun follow(ctx: Context): Boolean =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("follow", true)
@@ -75,6 +84,60 @@ object LacePrefs {
 }
 
 private val LacePink = Color(0xFFF2A7C0)
+
+/**
+ * รายละเอียดของกรอบแต่ละแบบ
+ * ct/cb/cl/cr = พื้นที่วางเนื้อหา (สัดส่วนของการ์ด วัดจากขอบรูปกรอบ)
+ * panel = พื้นการ์ดแยกใต้กรอบ (เฉพาะกรอบลูกไม้ที่ตรงกลางโปร่ง) ถ้า null แปลว่ากรอบมีพื้นกระจกในตัวอยู่แล้ว
+ */
+class LaceFrameSpec(
+    val name: String,
+    val res: Int,
+    val aspect: Float,
+    val cl: Float,
+    val ct: Float,
+    val cr: Float,
+    val cb: Float,
+    val panel: FloatArray?, // start, top, end, bottom
+    val whiten: Float
+)
+
+object LaceFrames {
+    val all: List<LaceFrameSpec> = listOf(
+        LaceFrameSpec(
+            name = "ลูกไม้ + โบว์",
+            res = R.drawable.lace_frame,
+            aspect = 2f,
+            cl = 0.155f, ct = 0.235f, cr = 0.13f, cb = 0.17f,
+            panel = floatArrayOf(0.09f, 0.17f, 0.09f, 0.15f),
+            whiten = 0.4f
+        ),
+        LaceFrameSpec(
+            name = "กรอบเงิน (สี่เหลี่ยม)",
+            res = R.drawable.frame_silver_1,
+            aspect = 1.9227f,
+            cl = 0.131f, ct = 0.241f, cr = 0.126f, cb = 0.227f,
+            panel = null,
+            whiten = 0.2f
+        ),
+        LaceFrameSpec(
+            name = "กรอบเงิน (โค้งหยัก)",
+            res = R.drawable.frame_silver_2,
+            aspect = 1.7521f,
+            cl = 0.186f, ct = 0.277f, cr = 0.185f, cb = 0.242f,
+            panel = null,
+            whiten = 0.2f
+        ),
+        LaceFrameSpec(
+            name = "กรอบเงิน (ลายหรู)",
+            res = R.drawable.frame_silver_3,
+            aspect = 1.9199f,
+            cl = 0.125f, ct = 0.24f, cr = 0.125f, cb = 0.24f,
+            panel = null,
+            whiten = 0.25f
+        )
+    )
+}
 
 /**
  * การ์ดเครื่องเล่นเพลงสไตล์ลูกไม้ + โบว์ (สัดส่วน 2:1 วางกลางจอแนวตั้ง)
@@ -89,6 +152,7 @@ fun LaceCard(
     videoAspect: Float,
     onVideoView: (TextureView) -> Unit,
     palette: List<Color>?,
+    frameIndex: Int,
     posMs: Long,
     progress: () -> Float,
     isPlaying: Boolean,
@@ -115,6 +179,7 @@ fun LaceCard(
         )
     }
     val gradCache = remember { LaceGradCache() }
+    val spec = LaceFrames.all[frameIndex.coerceIn(0, LaceFrames.all.size - 1)]
     val toggleL by rememberUpdatedState(onToggle)
     val coverLongL by rememberUpdatedState(onCoverLongPress)
     val titleLongL by rememberUpdatedState(onTitleLongPress)
@@ -123,45 +188,50 @@ fun LaceCard(
     val cancelL by rememberUpdatedState(onSeekCancel)
     val textStyle = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.28f), Offset(0f, 2f), 6f))
 
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(2f)) {
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(spec.aspect)) {
         val w = maxWidth
         val h = maxHeight
-        val k = w.value / 344f
+        val cw = w * (1f - spec.cl - spec.cr)   // ความกว้างพื้นที่เนื้อหา
+        val ch = h * (1f - spec.ct - spec.cb)   // ความสูงพื้นที่เนื้อหา
+        val k = cw.value / 246f                 // ตัวคูณขนาดตัวอักษร (246dp = ขนาดที่ออกแบบไว้ตอนแรก)
 
         // 1) พื้นการ์ด (ไล่สีตามปก) อยู่ใต้ลูกไม้
-        Box(
-            Modifier
-                .matchParentSize()
-                .padding(start = w * 0.09f, end = w * 0.09f, top = h * 0.17f, bottom = h * 0.15f)
-                .clip(RoundedCornerShape(h * 0.13f))
-                .drawBehind {
-                    gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() })
-                    gradCache.panel?.let {
-                        drawImage(
-                            it,
-                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                            alpha = 0.90f,
-                            filterQuality = FilterQuality.Low
+        val pn = spec.panel
+        if (pn != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(start = w * pn[0], top = h * pn[1], end = w * pn[2], bottom = h * pn[3])
+                    .clip(RoundedCornerShape(h * 0.13f))
+                    .drawBehind {
+                        gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() }, spec.whiten)
+                        gradCache.panel?.let {
+                            drawImage(
+                                it,
+                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                alpha = 0.90f,
+                                filterQuality = FilterQuality.Low
+                            )
+                        }
+                        // ลดความสว่างลงนิดหน่อย ให้ตัวหนังสือสีขาวอ่านง่ายแม้ปกเป็นสีขาว
+                        drawRect(Color.Black.copy(alpha = 0.16f))
+                        drawRect(
+                            Brush.radialGradient(
+                                colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                                center = Offset(
+                                    size.width * (0.5f + tiltX() * 0.8f),
+                                    size.height * (0.4f + tiltY() * 0.5f)
+                                ),
+                                radius = size.width * 0.7f
+                            )
                         )
                     }
-                    // ลดความสว่างลงนิดหน่อย ให้ตัวหนังสือสีขาวอ่านง่ายแม้ปกเป็นสีขาว
-                    drawRect(Color.Black.copy(alpha = 0.16f))
-                    drawRect(
-                        Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
-                            center = Offset(
-                                size.width * (0.5f + tiltX() * 0.8f),
-                                size.height * (0.4f + tiltY() * 0.5f)
-                            ),
-                            radius = size.width * 0.7f
-                        )
-                    )
-                }
-        )
+            )
+        }
 
         // 2) กรอบลูกไม้ + โบว์ (ย้อมสี)
         Image(
-            painter = painterResource(R.drawable.lace_frame),
+            painter = painterResource(spec.res),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
@@ -169,7 +239,7 @@ fun LaceCard(
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
-                    gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() })
+                    gradCache.ensure(IntArray(colorStates.size) { colorStates[it].value.toArgb() }, spec.whiten)
                     gradCache.lace?.let {
                         // คูณสีไล่เฉดทับลวดลายลูกไม้ (เฉพาะส่วนที่มีลูกไม้ ส่วนโปร่งใสยังโปร่งใส)
                         drawImage(
@@ -183,11 +253,11 @@ fun LaceCard(
         )
 
         // 3) เนื้อหา: ปก + ชื่อเพลง / แถบความคืบหน้า / ปุ่มควบคุม
-        val coverSize = h * 0.30f
+        val coverSize = ch * 0.50f
         Column(
             Modifier
                 .matchParentSize()
-                .padding(start = w * 0.155f, end = w * 0.13f, top = h * 0.235f, bottom = h * 0.17f),
+                .padding(start = w * spec.cl, end = w * spec.cr, top = h * spec.ct, bottom = h * spec.cb),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +296,7 @@ fun LaceCard(
                         modifier = Modifier.graphicsLayer { alpha = flashAlpha() }
                     )
                 }
-                Spacer(Modifier.width(w * 0.03f))
+                Spacer(Modifier.width(cw * 0.04f))
                 Column(
                     Modifier
                         .weight(1f)
@@ -258,7 +328,7 @@ fun LaceCard(
             }
 
             Row(
-                Modifier.fillMaxWidth().height(h * 0.09f),
+                Modifier.fillMaxWidth().height(ch * 0.15f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -318,7 +388,7 @@ fun LaceCard(
             }
 
             Row(
-                Modifier.fillMaxWidth().height(h * 0.19f),
+                Modifier.fillMaxWidth().height(ch * 0.32f),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -402,15 +472,17 @@ private const val GH = 32
 
 private class LaceGradCache {
     private var key: IntArray? = null
+    private var keyWhiten = -1f
     var panel: ImageBitmap? = null
     var lace: ImageBitmap? = null
 
-    fun ensure(cols: IntArray) {
+    fun ensure(cols: IntArray, whiten: Float) {
         val k = key
-        if (k != null && k.contentEquals(cols)) return
+        if (k != null && keyWhiten == whiten && k.contentEquals(cols)) return
         key = cols.copyOf()
+        keyWhiten = whiten
         panel = buildLaceGradient(cols, 0f)
-        lace = buildLaceGradient(cols, 0.4f)
+        lace = buildLaceGradient(cols, whiten)
     }
 }
 
