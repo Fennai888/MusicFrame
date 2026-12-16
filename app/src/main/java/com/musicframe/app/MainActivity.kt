@@ -16,6 +16,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -240,6 +246,7 @@ fun Glass(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     backdrop: (@Composable () -> Unit)? = null,
+    blurOverride: Dp? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val glassBackdrop = LocalGlassBackdrop.current
@@ -256,7 +263,7 @@ fun Glass(
     val lensStyle = LocalGlassLens.current
     val lensHeight = radius * (if (lensStyle) 0.6f else 0.4f)
     val lensAmount = radius * (if (lensStyle) 1.3f else 0.8f)
-    val blurDp = if (lensStyle) 3f else 10f
+    val blurDp = blurOverride?.value ?: if (lensStyle) 3f else 10f
     val hasBlur = glassBackdrop != null || ((soft != null || softLive != null) && screen.width > 0)
     val dark = dim > 0f
     val a1 = if (dark) 0.08f else if (lensStyle && glassBackdrop != null) 0.07f else if (hasBlur) 0.22f else 0.30f
@@ -391,7 +398,7 @@ fun App() {
         drawContent()
     }
     val gridState = rememberLazyGridState()
-    val sheetOpen = showSettings || deleteIndex != null
+    val sheetOpen = deleteIndex != null
 
     fun saveBg(v: String?) {
         ctx.getSharedPreferences("settings", 0).edit().putString("bg", v).apply()
@@ -438,6 +445,7 @@ fun App() {
         showSettings = false
         deleteIndex = null
     }
+    BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = showUpdate) { showUpdate = false }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -545,35 +553,36 @@ fun App() {
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )
                                 SettingRow("ยกเลิก") { deleteIndex = null }
-                            } else if (showSettings) {
-                                SettingRow("เลือกรูปพื้นหลัง") {
-                                    showSettings = false
-                                    bgPicker.launch(arrayOf("image/*"))
-                                }
-                                if (bgUri != null) {
-                                    SettingRow("ใช้พื้นหลังเดิม") {
-                                        showSettings = false
-                                        saveBg(null)
-                                    }
-                                }
-                                SettingRow(
-                                    "พื้นหลังแนวนอน: " + (if (lsBgMode == "cover") "ไล่สีจากปกเพลง" else "รูปที่ตั้งไว้")
-                                ) {
-                                    lsBgMode = if (lsBgMode == "cover") "image" else "cover"
-                                    ctx.getSharedPreferences("settings", 0).edit().putString("landscape_bg", lsBgMode).apply()
-                                }
-                                SettingRow("แบบกระจก: " + (if (glassLens) "เลนส์ (ใส)" else "ฝ้า (เดิม)")) {
-                                    glassLens = !glassLens
-                                    ctx.getSharedPreferences("settings", 0).edit().putBoolean("glass_lens", glassLens).apply()
-                                }
-                                SettingRow("ตรวจสอบอัปเดต") {
-                                    showSettings = false
-                                    showUpdate = true
-                                }
                             }
                         }
                     }
                 }
+            }
+            AnimatedVisibility(
+                visible = showSettings,
+                enter = slideInHorizontally(tween(340)) { it / 4 } + fadeIn(tween(340)),
+                exit = slideOutHorizontally(tween(260)) { it / 4 } + fadeOut(tween(260))
+            ) {
+                SettingsPage(
+                    songs = songs,
+                    bg = bg,
+                    gridState = gridState,
+                    bgUri = bgUri,
+                    lsBgMode = lsBgMode,
+                    glassLens = glassLens,
+                    onClose = { showSettings = false },
+                    onPickBg = { bgPicker.launch(arrayOf("image/*")) },
+                    onResetBg = { saveBg(null) },
+                    onToggleLsBg = {
+                        lsBgMode = if (lsBgMode == "cover") "image" else "cover"
+                        ctx.getSharedPreferences("settings", 0).edit().putString("landscape_bg", lsBgMode).apply()
+                    },
+                    onToggleLens = {
+                        glassLens = !glassLens
+                        ctx.getSharedPreferences("settings", 0).edit().putBoolean("glass_lens", glassLens).apply()
+                    },
+                    onCheckUpdate = { showUpdate = true }
+                )
             }
             if (showUpdate) {
                 val updCopyState = rememberLazyGridState(
@@ -783,6 +792,168 @@ fun MiniCard(s: Song, onLongClick: () -> Unit, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+
+/** หน้าตั้งค่าเต็มจอ: แผ่น liquid glass ตัวจริง (ตัวเดียวกับปุ่มเฟือง/ปุ่ม +) วางทับรายการเพลงที่เบลอ */
+@Composable
+fun SettingsPage(
+    songs: List<Song>,
+    bg: BgImages?,
+    gridState: LazyGridState,
+    bgUri: String?,
+    lsBgMode: String,
+    glassLens: Boolean,
+    onClose: () -> Unit,
+    onPickBg: () -> Unit,
+    onResetBg: () -> Unit,
+    onToggleLsBg: () -> Unit,
+    onToggleLens: () -> Unit,
+    onCheckUpdate: () -> Unit
+) {
+    // สำเนารายการเพลงที่เลื่อนอยู่ตำแหน่งเดียวกับหน้าหลัก ไว้เป็นฉากหลังของกระจก
+    val copyState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = gridState.firstVisibleItemIndex,
+        initialFirstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset
+    )
+    val pageBackdrop = rememberLayerBackdrop {
+        drawRect(Color.Black)
+        drawContent()
+    }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+            CompositionLocalProvider(LocalSoftBg provides null, LocalGlassBackdrop provides null) {
+                HomeBackground(bg)
+                if (songs.isEmpty()) {
+                    EmptyCard { }
+                } else {
+                    Library(songs, copyState, onMore = { }) { }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
+        CompositionLocalProvider(LocalGlassBackdrop provides pageBackdrop, LocalSoftBg provides null) {
+            Glass(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                radius = 36.dp,
+                dim = 0.28f,
+                blurOverride = 26.dp
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { onClose() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("←", color = Color.White, fontSize = 20.sp)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text("ตั้งค่า", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    SettingsGroup("พื้นหลัง") {
+                        SettingsItem(
+                            "เลือกรูปพื้นหลัง",
+                            value = if (bgUri != null) "ตั้งไว้แล้ว" else "ค่าเริ่มต้น",
+                            divider = true
+                        ) { onPickBg() }
+                        if (bgUri != null) {
+                            SettingsItem("ใช้พื้นหลังเดิม", divider = true) { onResetBg() }
+                        }
+                        SettingsItem(
+                            "พื้นหลังแนวนอน",
+                            value = if (lsBgMode == "cover") "ไล่สีจากปกเพลง" else "รูปที่ตั้งไว้",
+                            divider = false
+                        ) { onToggleLsBg() }
+                    }
+
+                    SettingsGroup("ลักษณะ") {
+                        SettingsItem(
+                            "แบบกระจก",
+                            value = if (glassLens) "เลนส์ (ใส)" else "ฝ้า (เดิม)",
+                            divider = false
+                        ) { onToggleLens() }
+                    }
+
+                    SettingsGroup("เกี่ยวกับแอป") {
+                        SettingsItem("ตรวจสอบอัปเดต", divider = false) { onCheckUpdate() }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(
+        title,
+        color = Color.White.copy(alpha = 0.6f),
+        fontSize = 13.sp,
+        modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp)
+    )
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingsItem(
+    title: String,
+    value: String? = null,
+    color: Color = Color.White,
+    divider: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onClick() }
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                color = color,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            if (value != null) {
+                Spacer(Modifier.width(12.dp))
+                Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+            }
+        }
+        if (divider) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp)
+                    .height(0.5.dp)
+                    .background(Color.White.copy(alpha = 0.15f))
+            )
         }
     }
 }
