@@ -448,6 +448,7 @@ fun PlayerContent(
     var resumed by remember { mutableStateOf(true) }
     var laceMode by remember { mutableStateOf(LacePrefs.enabled(ctx)) }
     var laceFollow by remember { mutableStateOf(LacePrefs.follow(ctx)) }
+    var laceFrame by remember { mutableStateOf(LacePrefs.frame(ctx)) }
     var isPlaying by remember { mutableStateOf(player.playWhenReady) }
 
     LaunchedEffect(player) {
@@ -801,6 +802,7 @@ fun PlayerContent(
                             videoAspect = vAspect,
                             onVideoView = { tvHolder[0] = it },
                             palette = if (laceFollow) lacePalette else null,
+                            frameIndex = laceFrame,
                             posMs = shownPos,
                             progress = { glowFrac },
                             isPlaying = isPlaying,
@@ -1163,6 +1165,10 @@ fun PlayerContent(
                                 showCoverSheet = false
                                 laceFollow = !laceFollow
                                 LacePrefs.setFollow(ctx, laceFollow)
+                            }
+                            SettingRow("กรอบ: " + LaceFrames.all[laceFrame].name + " (แตะเพื่อสลับ)") {
+                                laceFrame = (laceFrame + 1) % LaceFrames.all.size
+                                LacePrefs.setFrame(ctx, laceFrame)
                             }
                         }
                         SettingRow("เปลี่ยนรูปปก") {
