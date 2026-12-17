@@ -813,6 +813,10 @@ fun SettingsPage(
     onToggleLens: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
+    val prefCtx = LocalContext.current
+    var laceOn by remember { mutableStateOf(LacePrefs.enabled(prefCtx)) }
+    var laceFrame by remember { mutableStateOf(LacePrefs.frame(prefCtx)) }
+    var laceFollow by remember { mutableStateOf(LacePrefs.follow(prefCtx)) }
     // สำเนารายการเพลงที่เลื่อนอยู่ตำแหน่งเดียวกับหน้าหลัก ไว้เป็นฉากหลังของกระจก
     val copyState = rememberLazyGridState(
         initialFirstVisibleItemIndex = gridState.firstVisibleItemIndex,
@@ -878,6 +882,36 @@ fun SettingsPage(
                             value = if (lsBgMode == "cover") "ไล่สีจากปกเพลง" else "รูปที่ตั้งไว้",
                             divider = false
                         ) { onToggleLsBg() }
+                    }
+
+                    SettingsGroup("หน้าเล่นเพลง") {
+                        SettingsItem(
+                            "รูปแบบ",
+                            value = if (!laceOn) "ปกติ" else LaceFrames.all[laceFrame].name,
+                            divider = laceOn
+                        ) {
+                            // วนไปตามลำดับ: ปกติ -> กรอบแรก -> กรอบถัดไป ... -> ปกติ
+                            val cur = if (!laceOn) 0 else laceFrame + 1
+                            val next = (cur + 1) % (LaceFrames.all.size + 1)
+                            if (next == 0) {
+                                laceOn = false
+                            } else {
+                                laceOn = true
+                                laceFrame = next - 1
+                                LacePrefs.setFrame(prefCtx, laceFrame)
+                            }
+                            LacePrefs.setEnabled(prefCtx, laceOn)
+                        }
+                        if (laceOn) {
+                            SettingsItem(
+                                "สีกรอบ",
+                                value = if (laceFollow) "ตามสีปก" else "สีตั้งต้น",
+                                divider = false
+                            ) {
+                                laceFollow = !laceFollow
+                                LacePrefs.setFollow(prefCtx, laceFollow)
+                            }
+                        }
                     }
 
                     SettingsGroup("ลักษณะ") {
