@@ -448,9 +448,9 @@ fun PlayerContent(
     var vFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     var vAspect by remember { mutableFloatStateOf(16f / 9f) }
     var resumed by remember { mutableStateOf(true) }
-    var laceMode by remember { mutableStateOf(LacePrefs.enabled(ctx)) }
-    var laceFollow by remember { mutableStateOf(LacePrefs.follow(ctx)) }
-    var laceFrame by remember { mutableStateOf(LacePrefs.frame(ctx)) }
+    val laceMode by remember { mutableStateOf(LacePrefs.enabled(ctx)) }
+    val laceFollow by remember { mutableStateOf(LacePrefs.follow(ctx)) }
+    val laceFrame by remember { mutableStateOf(LacePrefs.frame(ctx)) }
     var isPlaying by remember { mutableStateOf(player.playWhenReady) }
 
     LaunchedEffect(player) {
@@ -1166,22 +1166,6 @@ fun PlayerContent(
                     dim = 0.35f
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        SettingRow("หน้าเล่นเพลง: " + (if (laceMode) "ลูกไม้" else "ปกติ") + " (แตะเพื่อสลับ)") {
-                            showCoverSheet = false
-                            laceMode = !laceMode
-                            LacePrefs.setEnabled(ctx, laceMode)
-                        }
-                        if (laceMode) {
-                            SettingRow("สีลูกไม้: " + (if (laceFollow) "ตามสีปก" else "ชมพูคงที่") + " (แตะเพื่อสลับ)") {
-                                showCoverSheet = false
-                                laceFollow = !laceFollow
-                                LacePrefs.setFollow(ctx, laceFollow)
-                            }
-                            SettingRow("กรอบ: " + LaceFrames.all[laceFrame].name + " (แตะเพื่อสลับ)") {
-                                laceFrame = (laceFrame + 1) % LaceFrames.all.size
-                                LacePrefs.setFrame(ctx, laceFrame)
-                            }
-                        }
                         SettingRow("เปลี่ยนรูปปก") {
                             showCoverSheet = false
                             coverPicker.launch(arrayOf("image/*"))
