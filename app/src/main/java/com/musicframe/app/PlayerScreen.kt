@@ -14,6 +14,7 @@ import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.view.TextureView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,6 +101,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -476,6 +478,15 @@ fun PlayerContent(
         val l = object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 index = player.currentMediaItemIndex
+                // ถ้าเพลงก่อนหน้าเล่นไม่ได้ ตัวเล่นจะค้างสถานะ idle: ต้องเตรียมใหม่เพลงถัดไปถึงจะมีเสียง
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                    player.play()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(ctx, "เล่นเพลงนี้ไม่ได้ (${error.errorCodeName})", Toast.LENGTH_LONG).show()
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
