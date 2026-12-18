@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -62,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import org.json.JSONArray
@@ -387,6 +389,25 @@ fun App() {
     val plusLift by animateDpAsState(if (miniShown) 84.dp else 0.dp, tween(300), label = "plusLift")
     var deleteIndex by remember { mutableStateOf<Int?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
+    // รอบ (build) ที่เด้งขึ้นมาเองตอนเปิดแอป: ถ้าผู้ใช้กดปิด จะจำไว้ ไม่เด้งซ้ำจนกว่าจะมีรอบที่ใหม่กว่านี้
+    var autoBuild by remember { mutableStateOf(0) }
+    fun closeUpdate() {
+        if (autoBuild > 0) {
+            ctx.getSharedPreferences("update_prefs", 0).edit().putInt("dismissed_build", autoBuild).apply()
+            autoBuild = 0
+        }
+        showUpdate = false
+    }
+    // ตรวจอัปเดตเงียบๆ ตอนเปิดแอป เด้งแผงขึ้นมาเองเฉพาะตอนมีเวอร์ชันใหม่จริง
+    LaunchedEffect(Unit) {
+        delay(1200)
+        val rel = Updater.fetchLatest() ?: return@LaunchedEffect
+        val dismissed = ctx.getSharedPreferences("update_prefs", 0).getInt("dismissed_build", 0)
+        if (rel.build > Updater.installedBuild(ctx) && rel.build > dismissed) {
+            autoBuild = rel.build
+            showUpdate = true
+        }
+    }
     var glassLens by remember {
         mutableStateOf(ctx.getSharedPreferences("settings", 0).getBoolean("glass_lens", false))
     }
@@ -449,7 +470,7 @@ fun App() {
         deleteIndex = null
     }
     BackHandler(enabled = showSettings) { showSettings = false }
-    BackHandler(enabled = showUpdate) { showUpdate = false }
+    BackHandler(enabled = showUpdate) { closeUpdate() }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (landscape && songs.isNotEmpty()) {
@@ -604,7 +625,7 @@ fun App() {
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.15f))
-                        .pointerInput(Unit) { detectTapGestures { showUpdate = false } }
+                        .pointerInput(Unit) { detectTapGestures { closeUpdate() } }
                 )
                 CompositionLocalProvider(LocalSoftBg provides null, LocalGlassBackdrop provides null) {
                     UpdateSheet(
@@ -613,7 +634,7 @@ fun App() {
                             .navigationBarsPadding()
                             .padding(16.dp)
                             .fillMaxWidth(),
-                        onClose = { showUpdate = false },
+                        onClose = { closeUpdate() },
                         backdrop = {
                             HomeBackground(bg)
                             if (songs.isEmpty()) {
@@ -828,6 +849,7 @@ fun SettingsPage(
     var laceOn by remember { mutableStateOf(LacePrefs.enabled(prefCtx)) }
     var laceFrame by remember { mutableStateOf(LacePrefs.frame(prefCtx)) }
     var laceFollow by remember { mutableStateOf(LacePrefs.follow(prefCtx)) }
+    var frameListOpen by remember { mutableStateOf(false) }
     // สำเนารายการเพลงที่เลื่อนอยู่ตำแหน่งเดียวกับหน้าหลัก ไว้เป็นฉากหลังของกระจก
     val copyState = rememberLazyGridState(
         initialFirstVisibleItemIndex = gridState.firstVisibleItemIndex,
@@ -898,21 +920,37 @@ fun SettingsPage(
                     SettingsGroup("หน้าเล่นเพลง") {
                         SettingsItem(
                             "รูปแบบ",
-                            value = if (!laceOn) "ปกติ" else LaceFrames.all[laceFrame].name,
-                            divider = laceOn
-                        ) {
-                            // วนไปตามลำดับ: ปกติ -> กรอบแรก -> กรอบถัดไป ... -> ปกติ
-                            val cur = if (!laceOn) 0 else laceFrame + 1
-                            val next = (cur + 1) % (LaceFrames.all.size + 1)
-                            if (next == 0) {
+                            value = (if (!laceOn) "ปกติ" else LaceFrames.all[laceFrame].name) +
+                                (if (frameListOpen) "  ▴" else "  ▾"),
+                            divider = frameListOpen || laceOn
+                        ) { frameListOpen = !frameListOpen }
+                        if (frameListOpen) {
+                            SettingsOption(
+                                title = "ปกติ",
+                                thumb = null,
+                                selected = !laceOn,
+                                divider = true
+                            ) {
                                 laceOn = false
-                            } else {
-                                laceOn = true
-                                laceFrame = next - 1
-                                LacePrefs.setFrame(prefCtx, laceFrame)
+                                LacePrefs.setEnabled(prefCtx, false)
+                                LaceLive.version++
+                                frameListOpen = false
                             }
-                            LacePrefs.setEnabled(prefCtx, laceOn)
-                            LaceLive.version++
+                            LaceFrames.all.forEachIndexed { i, f ->
+                                SettingsOption(
+                                    title = f.name,
+                                    thumb = f.res,
+                                    selected = laceOn && laceFrame == i,
+                                    divider = i < LaceFrames.all.size - 1 || laceOn
+                                ) {
+                                    laceOn = true
+                                    laceFrame = i
+                                    LacePrefs.setFrame(prefCtx, i)
+                                    LacePrefs.setEnabled(prefCtx, true)
+                                    LaceLive.version++
+                                    frameListOpen = false
+                                }
+                            }
                         }
                         if (laceOn) {
                             SettingsItem(
@@ -991,6 +1029,61 @@ private fun SettingsItem(
             if (value != null) {
                 Spacer(Modifier.width(12.dp))
                 Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+            }
+        }
+        if (divider) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp)
+                    .height(0.5.dp)
+                    .background(Color.White.copy(alpha = 0.15f))
+            )
+        }
+    }
+}
+
+
+/** ตัวเลือกในรายการเลือกรูปแบบ: รูปย่อกรอบ + ชื่อ + เครื่องหมายถูกที่ตัวที่เลือกอยู่ */
+@Composable
+private fun SettingsOption(
+    title: String,
+    thumb: Int?,
+    selected: Boolean,
+    divider: Boolean,
+    onClick: () -> Unit
+) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                .clickable { onClick() }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.width(64.dp).height(34.dp), contentAlignment = Alignment.Center) {
+                if (thumb != null) {
+                    Image(
+                        painter = painterResource(thumb),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text("ปกติ", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Text("✓", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (divider) {
