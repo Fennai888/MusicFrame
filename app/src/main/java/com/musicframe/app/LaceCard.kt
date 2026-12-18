@@ -454,7 +454,7 @@ private const val GR = 2   // จำนวนแถวของจุดสี (
 private const val GW = 64  // ความละเอียดภาพไล่เฉด (เล็กมาก แล้วขยายแบบนุ่ม)
 private const val GH = 32
 
-private class LaceGradCache {
+internal class LaceGradCache {
     private var key: IntArray? = null
     private var keyWhiten = -1f
     var panel: ImageBitmap? = null
