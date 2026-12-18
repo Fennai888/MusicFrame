@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -382,6 +383,8 @@ fun App() {
     var playingIndex by remember { mutableStateOf<Int?>(null) }
     var bgUri by remember { mutableStateOf(ctx.getSharedPreferences("settings", 0).getString("bg", null)) }
     var showSettings by remember { mutableStateOf(false) }
+    var miniShown by remember { mutableStateOf(false) }
+    val plusLift by animateDpAsState(if (miniShown) 84.dp else 0.dp, tween(300), label = "plusLift")
     var deleteIndex by remember { mutableStateOf<Int?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
     var glassLens by remember {
@@ -475,6 +478,7 @@ fun App() {
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
                         .padding(24.dp)
+                        .offset(y = -plusLift)
                         .size(64.dp),
                     radius = 32.dp,
                     contentAlignment = Alignment.Center,
@@ -496,6 +500,13 @@ fun App() {
             ) {
                 Text("⚙", color = Color.White, fontSize = 20.sp)
             }
+            MiniPlayerHost(
+                songs = songs,
+                visible = playingIndex == null,
+                onOpen = { playingIndex = it },
+                onShownChange = { miniShown = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
             if (sheetOpen) {
                 val copyState = rememberLazyGridState(
                     initialFirstVisibleItemIndex = gridState.firstVisibleItemIndex,
@@ -901,6 +912,7 @@ fun SettingsPage(
                                 LacePrefs.setFrame(prefCtx, laceFrame)
                             }
                             LacePrefs.setEnabled(prefCtx, laceOn)
+                            LaceLive.version++
                         }
                         if (laceOn) {
                             SettingsItem(
@@ -910,6 +922,7 @@ fun SettingsPage(
                             ) {
                                 laceFollow = !laceFollow
                                 LacePrefs.setFollow(prefCtx, laceFollow)
+                                LaceLive.version++
                             }
                         }
                     }
