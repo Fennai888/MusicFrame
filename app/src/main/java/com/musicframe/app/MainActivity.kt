@@ -860,7 +860,8 @@ fun SettingsPage(
         drawContent()
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+        // เบลอฉากหลังทั้งจอ (ส่วนที่กระจกไม่ได้คลุมตรงขอบก็เบลอด้วย) กระจกยังอ่านภาพต้นฉบับที่ไม่เบลอจากชั้นที่บันทึกไว้
+        Box(Modifier.fillMaxSize().blur(26.dp).layerBackdrop(pageBackdrop)) {
             CompositionLocalProvider(LocalSoftBg provides null, LocalGlassBackdrop provides null) {
                 HomeBackground(bg)
                 if (songs.isEmpty()) {
