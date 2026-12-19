@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -421,6 +423,15 @@ fun App() {
         drawRect(glassBackdropBase)
         drawContent()
     }
+    // ชั้นที่บันทึก "พื้นหลัง + การ์ดเพลง" รวมกัน ใช้กับปุ่ม + / ปุ่มเฟือง / mini player ให้เบลอการ์ดที่เลื่อนผ่านใต้ปุ่มด้วย
+    val uiBackdrop = rememberLayerBackdrop {
+        drawRect(glassBackdropBase)
+        drawContent()
+    }
+    // กดค้างปุ่ม + เพื่อแอบดูพื้นหลัง: การ์ดจางหายตอนกดค้าง ปล่อยแล้วกลับมา
+    var peek by remember { mutableStateOf(false) }
+    val cardsAlpha by animateFloatAsState(if (peek) 0f else 1f, tween(220), label = "peek")
+    val appHaptic = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
     val sheetOpen = deleteIndex != null
 
@@ -487,47 +498,77 @@ fun App() {
         LocalGlassBackdrop provides glassBackdrop
     ) {
         Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) {
-                HomeBackground(bg)
-            }
-            if (songs.isEmpty()) {
-                EmptyCard { picker.launch(arrayOf("audio/*")) }
-            } else {
-                Library(songs, gridState, onMore = { deleteIndex = it }) { playingIndex = it }
-                Glass(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(24.dp)
-                        .offset(y = -plusLift)
-                        .size(64.dp),
-                    radius = 32.dp,
-                    contentAlignment = Alignment.Center,
-                    onClick = { picker.launch(arrayOf("audio/*")) }
-                ) {
-                    Text("+", color = Color.White, fontSize = 32.sp)
+            Box(Modifier.fillMaxSize().layerBackdrop(uiBackdrop)) {
+                Box(Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) {
+                    HomeBackground(bg)
+                }
+                if (songs.isEmpty()) {
+                    EmptyCard { picker.launch(arrayOf("audio/*")) }
+                } else {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha }) {
+                        Library(songs, gridState, onMore = { deleteIndex = it }) { playingIndex = it }
+                    }
                 }
             }
-            Glass(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(16.dp)
-                    .size(44.dp),
-                radius = 22.dp,
-                contentAlignment = Alignment.Center,
-                dim = 0.2f,
-                onClick = { showSettings = true }
-            ) {
-                Text("⚙", color = Color.White, fontSize = 20.sp)
+            if (songs.isNotEmpty()) {
+                CompositionLocalProvider(LocalGlassBackdrop provides uiBackdrop) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(24.dp)
+                            .offset(y = -plusLift)
+                            .size(64.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        tryAwaitRelease()
+                                        peek = false
+                                    },
+                                    onLongPress = {
+                                        appHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        peek = true
+                                    },
+                                    onTap = { picker.launch(arrayOf("audio/*")) }
+                                )
+                            }
+                    ) {
+                        Glass(
+                            modifier = Modifier.fillMaxSize(),
+                            radius = 32.dp,
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("+", color = Color.White, fontSize = 32.sp)
+                        }
+                    }
+                }
             }
-            MiniPlayerHost(
-                songs = songs,
-                visible = playingIndex == null,
-                onOpen = { playingIndex = it },
-                onShownChange = { miniShown = it },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            CompositionLocalProvider(LocalGlassBackdrop provides uiBackdrop) {
+                Glass(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .size(44.dp),
+                    radius = 22.dp,
+                    contentAlignment = Alignment.Center,
+                    dim = 0.2f,
+                    onClick = { showSettings = true }
+                ) {
+                    Text("⚙", color = Color.White, fontSize = 20.sp)
+                }
+            }
+            CompositionLocalProvider(LocalGlassBackdrop provides uiBackdrop) {
+                MiniPlayerHost(
+                    songs = songs,
+                    visible = playingIndex == null,
+                    onOpen = { playingIndex = it },
+                    onShownChange = { miniShown = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { alpha = cardsAlpha }
+                )
+            }
             if (sheetOpen) {
                 val copyState = rememberLazyGridState(
                     initialFirstVisibleItemIndex = gridState.firstVisibleItemIndex,
