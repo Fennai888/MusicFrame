@@ -874,8 +874,8 @@ fun SettingsPage(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
         CompositionLocalProvider(LocalGlassBackdrop provides pageBackdrop, LocalSoftBg provides null) {
             Glass(
-                modifier = Modifier.fillMaxSize().padding(8.dp),
-                radius = 36.dp,
+                modifier = Modifier.fillMaxSize(),
+                radius = 40.dp,
                 dim = 0.28f,
                 blurOverride = 26.dp
             ) {
