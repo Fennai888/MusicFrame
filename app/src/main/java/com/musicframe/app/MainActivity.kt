@@ -842,28 +842,28 @@ fun MiniCard(s: Song, onLongClick: () -> Unit, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.25f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    s.title,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    if (s.artist.isBlank()) "ไม่ทราบศิลปิน" else s.artist,
-                    color = Color.White.copy(alpha = 0.75f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Glass(Modifier.fillMaxWidth(), radius = 16.dp, dim = 0.22f) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        s.title,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (s.artist.isBlank()) "ไม่ทราบศิลปิน" else s.artist,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1033,15 +1033,10 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
         fontSize = 13.sp,
         modifier = Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp)
     )
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
-    ) {
-        content()
+    Glass(Modifier.fillMaxWidth(), radius = 20.dp, dim = 0.22f, blurOverride = 26.dp) {
+        Column(Modifier.fillMaxWidth()) {
+            content()
+        }
     }
 }
 
